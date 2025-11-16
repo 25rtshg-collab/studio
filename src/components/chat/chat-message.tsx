@@ -11,7 +11,7 @@ import { useState, useEffect } from 'react';
 
 type ChatMessageProps = {
   message: Message;
-  sender: Member;
+  sender?: Member;
   isCurrentUser: boolean;
   onReply: (message: Message) => void;
   repliedToMessage?: Message;
@@ -22,20 +22,37 @@ export function ChatMessage({ message, sender, isCurrentUser, onReply, repliedTo
   const [formattedTimestamp, setFormattedTimestamp] = useState<string | null>(null);
 
   useEffect(() => {
-    setFormattedTimestamp(format(message.timestamp, 'p'));
+    if (message.timestamp && typeof message.timestamp.toDate === 'function') {
+      setFormattedTimestamp(format(message.timestamp.toDate(), 'p'));
+    } else if (message.timestamp) {
+      // Fallback for cases where timestamp might not be a Firestore Timestamp
+      try {
+        const date = new Date(message.timestamp);
+        if (!isNaN(date.getTime())) {
+          setFormattedTimestamp(format(date, 'p'));
+        }
+      } catch (e) {
+        // Do nothing if date is invalid
+      }
+    }
   }, [message.timestamp]);
   
+  const senderName = sender?.name || 'User';
+  const senderAvatar = sender?.avatarUrl || '';
+  const senderAvatarHint = sender?.avatarHint || 'person portrait';
+
+
   return (
     <div className={cn('flex items-start gap-3 group/message', isCurrentUser && 'flex-row-reverse')}>
       <Avatar className="h-8 w-8">
-        <AvatarImage src={sender.avatarUrl} alt={sender.name} data-ai-hint={sender.avatarHint} />
+        <AvatarImage src={senderAvatar} alt={senderName} data-ai-hint={senderAvatarHint} />
         <AvatarFallback>
-            {sender.id === 'bot' ? <Bot className="h-5 w-5" /> : <User className="h-5 w-5" />}
+            {sender?.id === 'bot' ? <Bot className="h-5 w-5" /> : <User className="h-5 w-5" />}
         </AvatarFallback>
       </Avatar>
       <div className={cn('flex flex-col gap-1 items-start', isCurrentUser && 'items-end')}>
         <div className="flex items-center gap-2">
-            {!isCurrentUser && <p className="font-medium text-sm">{sender.name}</p>}
+            {!isCurrentUser && <p className="font-medium text-sm">{senderName}</p>}
             {formattedTimestamp && <p className="text-xs text-muted-foreground">{formattedTimestamp}</p>}
         </div>
         <div className="flex items-end gap-2">

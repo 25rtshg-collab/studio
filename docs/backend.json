@@ -1,7 +1,6 @@
 {
   "entities": {
     "User": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "User",
       "type": "object",
       "description": "Represents a user in the group chat.",
@@ -32,53 +31,41 @@
       ]
     },
     "Message": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "Message",
       "type": "object",
       "description": "Represents a message in the chat group.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the message."
-        },
         "userId": {
           "type": "string",
-          "description": "Reference to User. (Relationship: User 1:N Message). The user who sent the message."
+          "description": "The user who sent the message."
         },
-        "content": {
+        "text": {
           "type": "string",
           "description": "The text content of the message."
         },
         "timestamp": {
-          "type": "string",
-          "description": "Timestamp of when the message was sent.",
-          "format": "date-time"
+          "type": "object",
+          "description": "Timestamp of when the message was sent."
         },
-        "replyToMessageId": {
+        "replyToId": {
           "type": "string",
-          "description": "Reference to Message. (Relationship: Message 1:N Message (replies)).  The message this message is replying to (if any)."
+          "description": "The message this message is replying to (if any)."
         }
       },
       "required": [
-        "id",
         "userId",
-        "content",
+        "text",
         "timestamp"
       ]
     },
     "Payment": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "Payment",
       "type": "object",
       "description": "Represents a payment made by a user.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the payment."
-        },
         "userId": {
           "type": "string",
-          "description": "Reference to User. (Relationship: User 1:N Payment). The user who made the payment."
+          "description": "The user who made the payment."
         },
         "amount": {
           "type": "number",
@@ -89,13 +76,11 @@
           "description": "The method used for payment (e.g., GPay, PhonePe)."
         },
         "timestamp": {
-          "type": "string",
-          "description": "Timestamp of when the payment was made.",
-          "format": "date-time"
+          "type": "object",
+          "description": "Timestamp of when the payment was made."
         }
       },
       "required": [
-        "id",
         "userId",
         "amount",
         "paymentMethod",
@@ -103,18 +88,13 @@
       ]
     },
     "AccountBalance": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "AccountBalance",
       "type": "object",
       "description": "Represents the account balance (due or advance) for a user.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the balance record."
-        },
         "userId": {
           "type": "string",
-          "description": "Reference to User. (Relationship: User 1:1 AccountBalance). The user the balance belongs to."
+          "description": "The user the balance belongs to."
         },
         "balance": {
           "type": "number",
@@ -122,7 +102,6 @@
         }
       },
       "required": [
-        "id",
         "userId",
         "balance"
       ]
@@ -130,89 +109,33 @@
   },
   "auth": {
     "providers": [
-      "password",
-      "anonymous"
+      "password"
     ]
   },
   "firestore": {
-    "structure": [
-      {
-        "path": "/users/{userId}",
-        "definition": {
-          "entityName": "User",
-          "schema": {
-            "$ref": "#/backend/entities/User"
-          },
-          "description": "Stores user profiles.  Accessible only to the user themselves and potentially admins (separate admin role collection).",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier for the user."
-            }
-          ]
-        }
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/User"
       },
-      {
-        "path": "/users/{userId}/messages/{messageId}",
-        "definition": {
-          "entityName": "Message",
-          "schema": {
-            "$ref": "#/backend/entities/Message"
-          },
-          "description": "Stores chat messages for each user. Accessible only to the user and potentially admins.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier for the user."
-            },
-            {
-              "name": "messageId",
-              "description": "The unique identifier for the message."
-            }
-          ]
-        }
+      "description": "Stores user profiles."
+    },
+    "/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/Message"
       },
-      {
-        "path": "/users/{userId}/payments/{paymentId}",
-        "definition": {
-          "entityName": "Payment",
-          "schema": {
-            "$ref": "#/backend/entities/Payment"
-          },
-          "description": "Stores payment information for each user. Accessible only to the user and potentially admins.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier for the user."
-            },
-            {
-              "name": "paymentId",
-              "description": "The unique identifier for the payment."
-            }
-          ]
-        }
+      "description": "Stores all chat messages."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": {
+        "$ref": "#/entities/Payment"
       },
-      {
-        "path": "/users/{userId}/accountBalances/{accountBalanceId}",
-        "definition": {
-          "entityName": "AccountBalance",
-          "schema": {
-            "$ref": "#/backend/entities/AccountBalance"
-          },
-          "description": "Stores account balance information for each user. Accessible only to the user and potentially admins.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier for the user."
-            },
-            {
-              "name": "accountBalanceId",
-              "description": "The unique identifier for the account balance."
-            }
-          ]
-        }
-      }
-    ],
-    "reasoning": "This design prioritizes security and scalability for the GroupChatBot application.  It leverages path-based ownership for user data and denormalization to ensure Authorization Independence, enabling robust security rules without complex `get()` calls.  The structure clearly separates user data, chat messages, payments, and account balances. The design avoids mixing data with different access needs within the same collections, enhancing security and simplifying rules. The structure also uses explicit state modeling with the `status` field.\n\n**Authorization Independence:** The structure primarily relies on path-based authorization. For example, the `/users/{userId}` path ensures that only the authenticated user can access their own data. Message access is controlled via `/users/{userId}/messages/{messageId}` using path based rules. Payment and account balance data is structured similarly.\n\n**QAPs Support:**\n*   Secure `list` operations are supported via structural segregation. Listing users will require admin privileges. Listing a user's messages, payments, or account balances is restricted to that user via the path-based ownership (`/users/{userId}/...`).  This prevents unauthorized listing of sensitive data."
+      "description": "Stores payment information for each user."
+    },
+    "/users/{userId}/accountBalances/{balanceId}": {
+      "schema": {
+        "$ref": "#/entities/AccountBalance"
+      },
+      "description": "Stores account balance information for each user."
+    }
   }
 }

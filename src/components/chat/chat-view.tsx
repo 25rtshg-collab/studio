@@ -1,33 +1,57 @@
 'use client';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import type { Member, Message } from '@/lib/data';
+import type { Member, Message as MessageType } from '@/lib/data';
 import { handleBotReply } from '@/app/actions';
 import { UserList } from './user-list';
 import { ChatMessage } from './chat-message';
 import { MessageForm } from './message-form';
-import { SidebarProvider, Sidebar, SidebarTrigger, SidebarInset, SidebarHeader, SidebarContent } from '@/components/ui/sidebar';
+import { SidebarProvider, Sidebar, SidebarTrigger, SidebarContent } from '@/components/ui/sidebar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useAuth, useFirestore, useCollection, useUser, useMemoFirebase } from '@/firebase';
+import { collection, doc, serverTimestamp, query, orderBy, limit } from 'firebase/firestore';
+import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { Button } from '../ui/button';
+import { LogOut } from 'lucide-react';
+
 
 type ChatViewProps = {
   members: Member[];
-  initialMessages: Message[];
 };
 
-export function ChatView({ members: initialMembers, initialMessages }: ChatViewProps) {
+export function ChatView({ members: initialMembers }: ChatViewProps) {
+  const { user, isUserLoading } = useUser();
+  const auth = useAuth();
+  const firestore = useFirestore();
+  
   const [members, setMembers] = useState<Member[]>(initialMembers);
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
-  const [currentUser] = useState<Member>(members[0]);
-  const [replyTo, setReplyTo] = useState<Message | null>(null);
+
+  const messagesCollectionRef = useMemoFirebase(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'messages');
+  }, [firestore]);
+  
+  const messagesQuery = useMemoFirebase(() => {
+    if (!messagesCollectionRef) return null;
+    return query(messagesCollectionRef, orderBy('timestamp', 'asc'), limit(50));
+  }, [messagesCollectionRef]);
+  
+  const { data: messages, isLoading: messagesLoading } = useCollection<MessageType>(messagesQuery);
+  
+  const [replyTo, setReplyTo] = useState<MessageType | null>(null);
   const [isSending, setIsSending] = useState(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const isMobile = useIsMobile();
 
   const membersById = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
-  const messagesById = useMemo(() => new Map(messages.map(m => [m.id, m])), [messages]);
+  const messagesById = useMemo(() => {
+      if (!messages) return new Map();
+      return new Map(messages.map(m => [m.id, m]));
+  }, [messages]);
+
 
   useEffect(() => {
     if (scrollAreaRef.current) {
@@ -38,48 +62,64 @@ export function ChatView({ members: initialMembers, initialMessages }: ChatViewP
     }
   }, [messages]);
 
-
-  const findMember = (id: string) => membersById.get(id)!;
+  const findMember = (id: string) => {
+    if (id === user?.uid) {
+        return {
+            id: user.uid,
+            name: user.displayName || 'Me',
+            avatarUrl: user.photoURL || '',
+            avatarHint: 'person portrait',
+            due: 0, 
+            advance: 0
+        };
+    }
+    return membersById.get(id);
+  };
   const findMessage = (id: string) => messagesById.get(id);
 
   const handleSendMessage = async (text: string, replyToId?: string) => {
-    if (isSending) return;
+    if (isSending || !user || !messagesCollectionRef) return;
     setIsSending(true);
 
-    const userMessage: Message = {
-      id: `msg${Date.now()}`,
-      memberId: currentUser.id,
+    const userMessage: Omit<MessageType, 'id' | 'timestamp'> = {
+      memberId: user.uid,
       text,
-      timestamp: new Date(),
       replyToId,
     };
-    setMessages((prev) => [...prev, userMessage]);
+    
+    const messageWithTimestamp = {
+        ...userMessage,
+        timestamp: serverTimestamp(),
+    }
+    
+    const tempUserMessageId = `temp-${Date.now()}`;
+    addDocumentNonBlocking(messagesCollectionRef, messageWithTimestamp)
+    
     setReplyTo(null);
     
     try {
         const botResponse = await handleBotReply(text);
 
         if (botResponse.text) {
-            const botMessage: Message = {
-                id: `msg${Date.now() + 1}`,
+             const botMessage: Omit<MessageType, 'id'| 'timestamp'> = {
                 memberId: 'bot',
                 text: botResponse.text,
-                timestamp: new Date(),
-                replyToId: botResponse.isPayment ? userMessage.id : undefined,
+                replyToId: botResponse.isPayment ? tempUserMessageId : undefined,
             };
-            setMessages((prev) => [...prev, botMessage]);
             
-            if (botResponse.isPayment && botResponse.paymentAmount > 0) {
-                setMembers(prevMembers => prevMembers.map(member => {
-                    if (member.id === currentUser.id) {
-                        const newDue = member.due - botResponse.paymentAmount;
-                        return { ...member, due: newDue < 0 ? 0 : newDue, advance: member.advance + (newDue < 0 ? Math.abs(newDue) : 0) };
-                    }
-                    return member;
-                }));
+            addDocumentNonBlocking(messagesCollectionRef, {
+                ...botMessage,
+                timestamp: serverTimestamp()
+            });
+            
+            if (botResponse.isPayment && botResponse.paymentAmount > 0 && firestore) {
+                 const userAccountRef = doc(firestore, 'users', user.uid, 'accountBalances', 'balance');
+
+                 setDocumentNonBlocking(userAccountRef, {}, {merge: true});
+                
                  toast({
                     title: "Payment Recorded",
-                    description: `₹${botResponse.paymentAmount} paid by ${currentUser.name} has been recorded.`,
+                    description: `₹${botResponse.paymentAmount} paid by ${user.displayName} has been recorded.`,
                  });
             }
         }
@@ -94,14 +134,24 @@ export function ChatView({ members: initialMembers, initialMessages }: ChatViewP
     }
   };
 
+  if (isUserLoading) {
+      return <div>Loading chat...</div>
+  }
+
   return (
     <SidebarProvider defaultOpen={!isMobile}>
       <Sidebar>
           <SidebarContent className="p-0">
              <ScrollArea className="h-full">
-                <UserList users={members} currentUser={currentUser} />
+                <UserList users={members} currentUser={members.find(m => m.id === user?.uid) || members[0]} />
              </ScrollArea>
           </SidebarContent>
+           <SidebarFooter>
+            <Button variant="ghost" onClick={() => auth?.signOut()}>
+              <LogOut className="mr-2" />
+              Sign Out
+            </Button>
+          </SidebarFooter>
       </Sidebar>
       <SidebarInset className="flex flex-col h-screen max-h-screen">
           <header className="flex items-center shrink-0 gap-4 p-4 border-b bg-card">
@@ -111,7 +161,7 @@ export function ChatView({ members: initialMembers, initialMessages }: ChatViewP
           <div className="flex-1 overflow-hidden">
             <ScrollArea className="h-full" ref={scrollAreaRef}>
                 <div className="p-4 space-y-6">
-                {messages.map((msg) => {
+                {messages && messages.map((msg) => {
                     const sender = findMember(msg.memberId);
                     if (!sender) return null;
                     const repliedToMessage = msg.replyToId ? findMessage(msg.replyToId) : undefined;
@@ -121,13 +171,14 @@ export function ChatView({ members: initialMembers, initialMessages }: ChatViewP
                         key={msg.id}
                         message={msg}
                         sender={sender}
-                        isCurrentUser={sender.id === currentUser.id}
+                        isCurrentUser={sender.id === user?.uid}
                         onReply={setReplyTo}
                         repliedToMessage={repliedToMessage}
                         repliedToSender={repliedToSender}
                     />
                     );
                 })}
+                {messagesLoading && <p>Loading messages...</p>}
                 </div>
             </ScrollArea>
           </div>

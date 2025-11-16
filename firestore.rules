@@ -1,129 +1,24 @@
-/**
- * @file Firebase Security Rules for GroupChatBot application.
- *
- * Core Philosophy:
- * This ruleset enforces a strict user-ownership model for all data. Each user can only access their own profile, messages, payments, and account balance information.
- *
- * Data Structure:
- * All user-related data is nested under the `/users/{userId}` path, ensuring clear ownership and access control.
- *  - `/users/{userId}`: User profile data.
- *  - `/users/{userId}/messages/{messageId}`: Chat messages for a specific user.
- *  - `/users/{userId}/payments/{paymentId}`: Payment information for a specific user.
- *  - `/users/{userId}/accountBalances/{accountBalanceId}`: Account balance information for a specific user.
- *
- * Key Security Decisions:
- * - User listing is implicitly disallowed by not providing a `list` rule on the `/users` collection.
- * - All write operations are strictly validated against the authenticated user's ID, preventing unauthorized data modification.
- *
- * Denormalization for Authorization:
- * The data structure is designed to avoid `get()` calls. All authorization checks are performed based on the path, which contains the `userId`.
- */
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    /**
-     * @description Secure access to user profiles.  Only the user themselves can read and write their profile.
-     * @path /users/{userId}
-     * @allow (create) - User 'abc' can create their profile if request.auth.uid == 'abc'. The 'id' field in the data must also be 'abc'.
-     * @allow (get, update, delete) - User 'abc' can get, update, and delete their profile if request.auth.uid == 'abc'.
-     * @deny (create) - User 'def' cannot create a profile with ID 'abc'.
-     * @deny (update, delete) - User 'def' cannot update or delete the profile of user 'abc'.
-     * @principle Enforces document ownership for all operations.
-     */
     match /users/{userId} {
-      function isOwner(userId) {
-        return request.auth.uid == userId;
-      }
-
-      function isExistingOwner(userId) {
-        return request.auth.uid == userId && resource != null;
-      }
-
-      allow get: if isOwner(userId);
-      allow list: if false; // User listing is not permitted.
-
-      allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+      allow read: if request.auth != null;
+      allow write: if request.auth.uid == userId;
     }
 
-    /**
-     * @description Secure access to user messages. Only the user can read, create, update and delete their messages.
-     * @path /users/{userId}/messages/{messageId}
-     * @allow (create) - User 'abc' can create a message under their profile. The 'userId' field in the data must also be 'abc'.
-     * @allow (get, update, delete) - User 'abc' can get, update, and delete messages under their profile.
-     * @deny (create) - User 'def' cannot create a message under user 'abc'.
-     * @deny (update, delete) - User 'def' cannot update or delete messages belonging to user 'abc'.
-     * @principle Enforces document ownership; only the owner can modify their messages.
-     */
-    match /users/{userId}/messages/{messageId} {
-      function isOwner(userId) {
-        return request.auth.uid == userId;
-      }
-
-      function isExistingOwner(userId) {
-        return request.auth.uid == userId && resource != null;
-      }
-
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-
-      allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+    match /messages/{messageId} {
+      allow list, read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
-
-    /**
-     * @description Secure access to user payments. Only the user can read and write payment information.
-     * @path /users/{userId}/payments/{paymentId}
-     * @allow (create) - User 'abc' can create a payment under their profile. The 'userId' field in the data must also be 'abc'.
-     * @allow (get, update, delete) - User 'abc' can get, update, and delete payments under their profile.
-     * @deny (create) - User 'def' cannot create a payment under user 'abc'.
-     * @deny (update, delete) - User 'def' cannot update or delete payments belonging to user 'abc'.
-     * @principle Enforces document ownership; only the owner can manage their payment data.
-     */
+    
     match /users/{userId}/payments/{paymentId} {
-      function isOwner(userId) {
-        return request.auth.uid == userId;
-      }
-
-      function isExistingOwner(userId) {
-        return request.auth.uid == userId && resource != null;
-      }
-
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-
-      allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+      allow read, write: if request.auth.uid == userId;
     }
 
-    /**
-     * @description Secure access to user account balances. Only the user can read and write their account balance information.
-     * @path /users/{userId}/accountBalances/{accountBalanceId}
-     * @allow (create) - User 'abc' can create an account balance record under their profile. The 'userId' field in the data must also be 'abc'.
-     * @allow (get, update, delete) - User 'abc' can get, update, and delete account balance records under their profile.
-     * @deny (create) - User 'def' cannot create an account balance record under user 'abc'.
-     * @deny (update, delete) - User 'def' cannot update or delete account balance records belonging to user 'abc'.
-     * @principle Enforces document ownership; only the owner can manage their account balance data.
-     */
-    match /users/{userId}/accountBalances/{accountBalanceId} {
-      function isOwner(userId) {
-        return request.auth.uid == userId;
-      }
-
-      function isExistingOwner(userId) {
-        return request.auth.uid == userId && resource != null;
-      }
-
-      allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
-
-      allow create: if isOwner(userId);
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+    match /users/{userId}/accountBalances/{balanceId} {
+        allow read, write: if request.auth.uid == userId;
     }
   }
 }

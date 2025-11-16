@@ -13,7 +13,7 @@ export type Message = {
   id: string;
   memberId: string;
   text: string;
-  timestamp: Date;
+  timestamp: any;
   replyToId?: string;
 };
 
@@ -35,39 +35,4 @@ export const members: Member[] = [
   { id: "user10", name: "Judy", avatarUrl: avatarMap.user10.url, avatarHint: avatarMap.user10.hint, due: 0, advance: 200 },
   { id: "user11", name: "Mallory", avatarUrl: avatarMap.user11.url, avatarHint: avatarMap.user11.hint, due: 0, advance: 0 },
   { id: 'bot', name: 'GroupChatBot', avatarUrl: avatarMap.bot.url, avatarHint: avatarMap.bot.hint, due: 0, advance: 0 },
-];
-
-export const initialMessages: Message[] = [
-  {
-    id: 'msg1',
-    memberId: 'user1',
-    text: 'Hello everyone! Welcome to the group.',
-    timestamp: new Date(Date.now() - 1000 * 60 * 10),
-  },
-  {
-    id: 'msg2',
-    memberId: 'user2',
-    text: 'Hi Alice! Glad to be here.',
-    timestamp: new Date(Date.now() - 1000 * 60 * 9),
-    replyToId: 'msg1',
-  },
-  {
-    id: 'msg3',
-    memberId: 'bot',
-    text: 'Welcome! I am GroupChatBot. You can ask me about member dues and advances. Members can also post payment confirmations.',
-    timestamp: new Date(Date.now() - 1000 * 60 * 8),
-  },
-   {
-    id: 'msg4',
-    memberId: 'user3',
-    text: 'What is the due for Alice?',
-    timestamp: new Date(Date.now() - 1000 * 60 * 5),
-  },
-  {
-    id: 'msg5',
-    memberId: 'bot',
-    text: 'Alice has a due of Rs. 250.',
-    timestamp: new Date(Date.now() - 1000 * 60 * 4),
-    replyToId: 'msg4',
-  },
 ];
