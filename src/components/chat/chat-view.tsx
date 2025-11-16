@@ -6,7 +6,7 @@ import { handleBotReply } from '@/app/actions';
 import { UserList } from './user-list';
 import { ChatMessage } from './chat-message';
 import { MessageForm } from './message-form';
-import { SidebarProvider, Sidebar, SidebarTrigger, SidebarContent } from '@/components/ui/sidebar';
+import { SidebarProvider, Sidebar, SidebarTrigger, SidebarContent, SidebarFooter, SidebarInset } from '@/components/ui/sidebar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from '@/hooks/use-mobile';
