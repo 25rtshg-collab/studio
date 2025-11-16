@@ -1,3 +1,5 @@
+'use client';
+
 import type { Member, Message } from '@/lib/data';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -5,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { Bot, MessageSquareReply, User } from 'lucide-react';
 import { format } from 'date-fns';
+import { useState, useEffect } from 'react';
 
 type ChatMessageProps = {
   message: Message;
@@ -16,6 +19,12 @@ type ChatMessageProps = {
 };
 
 export function ChatMessage({ message, sender, isCurrentUser, onReply, repliedToMessage, repliedToSender }: ChatMessageProps) {
+  const [formattedTimestamp, setFormattedTimestamp] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFormattedTimestamp(format(message.timestamp, 'p'));
+  }, [message.timestamp]);
+  
   return (
     <div className={cn('flex items-start gap-3 group/message', isCurrentUser && 'flex-row-reverse')}>
       <Avatar className="h-8 w-8">
@@ -27,7 +36,7 @@ export function ChatMessage({ message, sender, isCurrentUser, onReply, repliedTo
       <div className={cn('flex flex-col gap-1 items-start', isCurrentUser && 'items-end')}>
         <div className="flex items-center gap-2">
             {!isCurrentUser && <p className="font-medium text-sm">{sender.name}</p>}
-            <p className="text-xs text-muted-foreground">{format(message.timestamp, 'p')}</p>
+            {formattedTimestamp && <p className="text-xs text-muted-foreground">{formattedTimestamp}</p>}
         </div>
         <div className="flex items-end gap-2">
             {!isCurrentUser && <div className="w-7 md:hidden"></div>}
