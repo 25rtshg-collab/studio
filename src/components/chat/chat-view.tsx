@@ -11,8 +11,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useAuth, useFirestore, useCollection, useUser, useMemoFirebase } from '@/firebase';
-import { collection, doc, serverTimestamp, query, orderBy, limit } from 'firebase/firestore';
-import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, doc, serverTimestamp, query, orderBy, limit, runTransaction, getDoc } from 'firebase/firestore';
+import { addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { Button } from '../ui/button';
 import { LogOut } from 'lucide-react';
 
@@ -26,7 +26,44 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
   const auth = useAuth();
   const firestore = useFirestore();
   
+  const usersCollectionRef = useMemoFirebase(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'users');
+  }, [firestore]);
+
+  const { data: usersData } = useCollection<Omit<Member, 'due'|'advance'>>(usersCollectionRef);
+
   const [members, setMembers] = useState<Member[]>(initialMembers);
+
+  useEffect(() => {
+    const fetchBalances = async () => {
+      if (!usersData || !firestore) return;
+
+      const memberPromises = usersData.map(async (u) => {
+        const balanceDocRef = doc(firestore, 'users', u.id, 'accountBalances', 'balance');
+        const balanceSnap = await getDoc(balanceDocRef);
+        let balance = 0;
+        if (balanceSnap.exists()) {
+          balance = balanceSnap.data().balance || 0;
+        }
+        return {
+          ...u,
+          due: balance < 0 ? Math.abs(balance) : 0,
+          advance: balance > 0 ? balance : 0,
+        };
+      });
+      const resolvedMembers = await Promise.all(memberPromises);
+       const botMember = initialMembers.find(m => m.id === 'bot');
+       if(botMember) {
+         resolvedMembers.push(botMember);
+       }
+      setMembers(resolvedMembers);
+    };
+
+    fetchBalances();
+    // Re-fetch balances when usersData changes
+  }, [usersData, firestore, initialMembers]);
+
 
   const messagesCollectionRef = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -64,13 +101,14 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
 
   const findMember = (id: string) => {
     if (id === user?.uid) {
+        const currentUserFromList = membersById.get(id);
         return {
             id: user.uid,
             name: user.displayName || 'Me',
-            avatarUrl: user.photoURL || '',
-            avatarHint: 'person portrait',
-            due: 0, 
-            advance: 0
+            avatarUrl: currentUserFromList?.avatarUrl || user.photoURL || '',
+            avatarHint: currentUserFromList?.avatarHint || 'person portrait',
+            due: currentUserFromList?.due || 0,
+            advance: currentUserFromList?.advance || 0,
         };
     }
     return membersById.get(id);
@@ -78,15 +116,15 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
   const findMessage = (id: string) => messagesById.get(id);
 
   const handleSendMessage = async (text: string, replyToId?: string) => {
-    if (isSending || !user || !messagesCollectionRef) return;
+    if (isSending || !user || !messagesCollectionRef || !firestore) return;
     setIsSending(true);
 
-    const userMessage: Omit<MessageType, 'id' | 'timestamp'> = {
+    const userMessage: Omit<MessageType, 'id' | 'timestamp'> & {replyToId?: string} = {
       userId: user.uid,
       text,
     };
     if (replyToId) {
-        (userMessage as MessageType).replyToId = replyToId;
+        userMessage.replyToId = replyToId;
     }
     
     const messageWithTimestamp = {
@@ -94,40 +132,56 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
         timestamp: serverTimestamp(),
     }
     
+    // Optimistically add user message
     const tempUserMessageId = `temp-${Date.now()}`;
-    addDocumentNonBlocking(messagesCollectionRef, messageWithTimestamp)
+    addDocumentNonBlocking(messagesCollectionRef, messageWithTimestamp);
     
     setReplyTo(null);
     
     try {
-        const botResponse = await handleBotReply(text);
+        const botResponse = await handleBotReply(text, user.displayName || "User");
 
         if (botResponse.text) {
-             const botMessage: Omit<MessageType, 'id'| 'timestamp'> = {
+             const botMessage: Omit<MessageType, 'id'| 'timestamp'> & {replyToId?: string} = {
                 userId: 'bot',
                 text: botResponse.text,
             };
-            if (botResponse.isPayment) {
-                (botMessage as MessageType).replyToId = tempUserMessageId;
-            }
+            // The bot replies to the user's message.
+            botMessage.replyToId = tempUserMessageId;
             
             addDocumentNonBlocking(messagesCollectionRef, {
                 ...botMessage,
                 timestamp: serverTimestamp()
             });
             
-            if (botResponse.isPayment && botResponse.paymentAmount > 0 && firestore) {
+            if (botResponse.isPayment && botResponse.paymentAmount > 0) {
                  const userAccountRef = doc(firestore, 'users', user.uid, 'accountBalances', 'balance');
 
-                 setDocumentNonBlocking(userAccountRef, {}, {merge: true});
-                
-                 toast({
-                    title: "Payment Recorded",
-                    description: `₹${botResponse.paymentAmount} paid by ${user.displayName} has been recorded.`,
-                 });
+                 try {
+                    await runTransaction(firestore, async (transaction) => {
+                      const balanceDoc = await transaction.get(userAccountRef);
+                      const currentBalance = balanceDoc.data()?.balance || 0;
+                      const newBalance = currentBalance + botResponse.paymentAmount;
+                      transaction.set(userAccountRef, { balance: newBalance }, { merge: true });
+                    });
+
+                    toast({
+                      title: "Payment Recorded",
+                      description: `₹${botResponse.paymentAmount} from ${user.displayName} recorded.`,
+                    });
+
+                 } catch (error) {
+                    console.error("Transaction failed: ", error);
+                    toast({
+                        variant: "destructive",
+                        title: "Transaction Error",
+                        description: "Could not update balance.",
+                    });
+                 }
             }
         }
     } catch (e) {
+        console.error("Error in handleSendMessage:", e);
         toast({
           variant: "destructive",
           title: "An error occurred.",
@@ -142,12 +196,14 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
       return <div>Loading chat...</div>
   }
 
+  const currentUserDetails = findMember(user?.uid || '');
+
   return (
     <SidebarProvider defaultOpen={!isMobile}>
       <Sidebar>
           <SidebarContent className="p-0">
              <ScrollArea className="h-full">
-                <UserList users={members} currentUser={members.find(m => m.id === user?.uid) || members[0]} />
+                {currentUserDetails && <UserList users={members} currentUser={currentUserDetails} /> }
              </ScrollArea>
           </SidebarContent>
            <SidebarFooter>
@@ -167,15 +223,20 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
                 <div className="p-4 space-y-6">
                 {messages && messages.map((msg) => {
                     const sender = findMember(msg.userId);
-                    if (!sender) return null;
+                    // Don't render message if sender is not found, except for the current user's optimistic message
+                    if (!sender && msg.userId !== user?.uid) return null;
+                    const senderDetails = sender || findMember(user!.uid);
+                    if (!senderDetails) return null;
+
                     const repliedToMessage = msg.replyToId ? findMessage(msg.replyToId) : undefined;
                     const repliedToSender = repliedToMessage ? findMember(repliedToMessage.userId) : undefined;
+                    
                     return (
                     <ChatMessage
                         key={msg.id}
                         message={msg}
-                        sender={sender}
-                        isCurrentUser={sender.id === user?.uid}
+                        sender={senderDetails}
+                        isCurrentUser={senderDetails.id === user?.uid}
                         onReply={setReplyTo}
                         repliedToMessage={repliedToMessage}
                         repliedToSender={repliedToSender}

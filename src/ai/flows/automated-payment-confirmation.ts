@@ -13,15 +13,18 @@ import {z} from 'genkit';
 
 const AutomatedPaymentConfirmationInputSchema = z.object({
   message: z.string().describe('The message content from the group chat.'),
+  userName: z.string().describe("The name of the user who sent the message."),
 });
 export type AutomatedPaymentConfirmationInput = z.infer<
   typeof AutomatedPaymentConfirmationInputSchema
 >;
 
 const AutomatedPaymentConfirmationOutputSchema = z.object({
+  isPayment: z.boolean().describe('Whether the message is a payment notification.'),
+  amount: z.number().describe('The payment amount detected in the message. 0 if not a payment.'),
   confirmationMessage: z
     .string()
-    .describe('The automated confirmation message acknowledging the payment.'),
+    .describe('The automated confirmation message acknowledging the payment. Empty if not a payment.'),
 });
 export type AutomatedPaymentConfirmationOutput = z.infer<
   typeof AutomatedPaymentConfirmationOutputSchema
@@ -37,12 +40,15 @@ const prompt = ai.definePrompt({
   name: 'automatedPaymentConfirmationPrompt',
   input: {schema: AutomatedPaymentConfirmationInputSchema},
   output: {schema: AutomatedPaymentConfirmationOutputSchema},
-  prompt: `You are a helpful assistant in a group chat. When a member posts a message indicating a payment, you will respond with a confirmation message.
+  prompt: `You are an expert at detecting payment notifications in a chat message. Your task is to determine if a message is a payment notification, extract the amount, and generate a confirmation message.
 
-  Message: {{{message}}}
+  Analyze the following message sent by "{{userName}}":
+  Message: "{{message}}"
 
-  If the message contains a payment amount (e.g., "Rs 250 paid"), generate a confirmation message including the amount paid.
-  If no payment amount is found, respond with an empty string.
+  - If the message is a payment notification (e.g., "Paid Rs 250", "250", "sent 500"), set isPayment to true.
+  - Extract the numerical amount. The currency is Rs.
+  - Generate a confirmation message like "Payment of Rs [amount] from {{userName}} confirmed."
+  - If the message is not a payment notification, set isPayment to false, amount to 0, and confirmationMessage to an empty string.
   `,
 });
 

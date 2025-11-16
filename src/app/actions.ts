@@ -11,38 +11,29 @@ export type BotResponse = {
     paymentAmount: number;
 }
 
-function parsePaymentAmount(message: string): number {
-    const paidRegex = /(?:Rs|₹|RS)\.?\s*(\d+(\.\d{1,2})?)|(\d+(\.\d{1,2})?)\s*(?:paid|sent)/i;
-    const match = message.match(paidRegex);
-    if (match) {
-        const amountStr = match[1] || match[3];
-        if (amountStr) {
-            return parseFloat(amountStr);
-        }
-    }
-    return 0;
-}
 
-export async function handleBotReply(messageText: string): Promise<BotResponse> {
+export async function handleBotReply(messageText: string, userName: string): Promise<BotResponse> {
   try {
-    const paymentConfirmationResult = await automatedPaymentConfirmation({ message: messageText });
+    const paymentConfirmationResult = await automatedPaymentConfirmation({ message: messageText, userName });
     
-    if (paymentConfirmationResult.confirmationMessage) {
-        const amount = parsePaymentAmount(messageText);
+    if (paymentConfirmationResult.isPayment && paymentConfirmationResult.confirmationMessage) {
         return {
             text: paymentConfirmationResult.confirmationMessage,
             isPayment: true,
-            paymentAmount: amount
+            paymentAmount: paymentConfirmationResult.amount
         };
     }
     
-    const dueAdvanceResult = await getDueAdvanceInquiry({ query: messageText });
-    if (dueAdvanceResult.response && !dueAdvanceResult.response.toLowerCase().includes("i don't have") && !dueAdvanceResult.response.toLowerCase().includes("i cannot answer")) {
-        return {
-            text: dueAdvanceResult.response,
-            isPayment: false,
-            paymentAmount: 0
-        };
+    // Check if the bot is mentioned
+    if (messageText.toLowerCase().includes('@jia')) {
+        const dueAdvanceResult = await getDueAdvanceInquiry({ query: messageText });
+        if (dueAdvanceResult.response) {
+            return {
+                text: dueAdvanceResult.response,
+                isPayment: false,
+                paymentAmount: 0
+            };
+        }
     }
     
     return { text: null, isPayment: false, paymentAmount: 0 };
