@@ -11,7 +11,7 @@ export type Member = {
 
 export type Message = {
   id: string;
-  memberId: string;
+  userId: string;
   text: string;
   timestamp: any;
   replyToId?: string;

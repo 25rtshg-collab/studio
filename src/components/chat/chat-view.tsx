@@ -82,10 +82,12 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
     setIsSending(true);
 
     const userMessage: Omit<MessageType, 'id' | 'timestamp'> = {
-      memberId: user.uid,
+      userId: user.uid,
       text,
-      replyToId,
     };
+    if (replyToId) {
+        (userMessage as MessageType).replyToId = replyToId;
+    }
     
     const messageWithTimestamp = {
         ...userMessage,
@@ -102,10 +104,12 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
 
         if (botResponse.text) {
              const botMessage: Omit<MessageType, 'id'| 'timestamp'> = {
-                memberId: 'bot',
+                userId: 'bot',
                 text: botResponse.text,
-                replyToId: botResponse.isPayment ? tempUserMessageId : undefined,
             };
+            if (botResponse.isPayment) {
+                (botMessage as MessageType).replyToId = tempUserMessageId;
+            }
             
             addDocumentNonBlocking(messagesCollectionRef, {
                 ...botMessage,
@@ -162,10 +166,10 @@ export function ChatView({ members: initialMembers }: ChatViewProps) {
             <ScrollArea className="h-full" ref={scrollAreaRef}>
                 <div className="p-4 space-y-6">
                 {messages && messages.map((msg) => {
-                    const sender = findMember(msg.memberId);
+                    const sender = findMember(msg.userId);
                     if (!sender) return null;
                     const repliedToMessage = msg.replyToId ? findMessage(msg.replyToId) : undefined;
-                    const repliedToSender = repliedToMessage ? findMember(repliedToMessage.memberId) : undefined;
+                    const repliedToSender = repliedToMessage ? findMember(repliedToMessage.userId) : undefined;
                     return (
                     <ChatMessage
                         key={msg.id}
